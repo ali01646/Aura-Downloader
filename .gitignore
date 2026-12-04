@@ -1,0 +1,26 @@
+# Gradle and Kotlin build caches
+.gradle/
+.kotlin/
+**/build/
+
+# Android Studio
+.idea/
+*.iml
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local signing and secret configuration
+keystore.properties
+secrets.properties
+*.jks
+*.keystore
+
+# Generated Android packages
+*.apk
+*.aab
+
+# Operating system files
+.DS_Store
+Thumbs.db
