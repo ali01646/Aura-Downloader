@@ -48,6 +48,10 @@ class ResultRepository(private val resultDao: ResultDao, commandTemplateDao: Com
 
     val YTDLNIS_SEARCH = "YTDLNIS_SEARCH"
     var itemCount = MutableStateFlow(-1)
+    val hasMoreSearchResults = MutableStateFlow(false)
+    val isLoadingMoreSearchResults = MutableStateFlow(false)
+    private var activeSearchQuery: String? = null
+    private var nextSearchOffset = 1
 
     private val youtubeApiUtil = YoutubeApiUtil(context)
     private val ytdlpUtil = YTDLPUtil(context, commandTemplateDao)
@@ -127,9 +131,23 @@ class ResultRepository(private val resultDao: ResultDao, commandTemplateDao: Com
 
     suspend fun search(inputQuery: String, resetResults: Boolean, addToResults: Boolean) : List<ResultItem>{
         if (resetResults) deleteAll()
+        activeSearchQuery = inputQuery
+        hasMoreSearchResults.value = false
+        isLoadingMoreSearchResults.value = false
+        val allItems = mutableListOf<ResultItem>()
+        var newPipeHadResults = false
+        val saveSearchPage: suspend (List<ResultItem>) -> Unit = { page ->
+            newPipeHadResults = true
+            allItems.addAll(page)
+            if (addToResults) {
+                val ids = insertResults(page)
+                page.forEachIndexed { index, item -> item.id = ids[index] }
+                itemCount.value = allItems.size
+            }
+        }
         val res = when(sharedPreferences.getString("search_engine", "ytsearch")) {
-            "ytsearch" -> newPipeUtil.search(inputQuery)
-            "ytsearchmusic" -> newPipeUtil.searchMusic(inputQuery)
+            "ytsearch" -> newPipeUtil.search(inputQuery, saveSearchPage)
+            "ytsearchmusic" -> newPipeUtil.searchMusic(inputQuery, saveSearchPage)
             else -> Result.failure(Throwable())
         }
 
@@ -137,18 +155,64 @@ class ResultRepository(private val resultDao: ResultDao, commandTemplateDao: Com
             res.getOrNull()!!
         }else{
             //fallback to yt-dlp
-            ytdlpUtil.getFromYTDL(inputQuery, resultsGenerated = {})
+            if (newPipeHadResults) allItems else ytdlpUtil.getFromYTDL(inputQuery, resultsGenerated = {})
         }
 
         currentCoroutineContext().ensureActive()
         itemCount.value = items.size
-        if (addToResults){
+        nextSearchOffset = items.size + 1
+        hasMoreSearchResults.value = if (newPipeHadResults) {
+            newPipeUtil.hasMoreSearchResults || items.isNotEmpty()
+        } else {
+            items.size >= 100
+        }
+        if (addToResults && !newPipeHadResults){
             val ids = insertResults(items)
             ids.forEachIndexed { index, id ->
                 items[index].id = id
             }
         }
         return items
+    }
+
+    suspend fun loadMoreSearchResults(): List<ResultItem> {
+        if (isLoadingMoreSearchResults.value || !hasMoreSearchResults.value) return emptyList()
+        isLoadingMoreSearchResults.value = true
+        return try {
+            val usedNewPipe = newPipeUtil.hasMoreSearchResults
+            val fetched = if (usedNewPipe) {
+                val page = newPipeUtil.loadMoreSearchResults { items ->
+                    val ids = insertResults(items)
+                    items.forEachIndexed { index, item -> item.id = ids[index] }
+                    itemCount.value = (itemCount.value.coerceAtLeast(0)) + items.size
+                }
+                page.getOrDefault(arrayListOf())
+            } else {
+                val query = activeSearchQuery ?: return emptyList()
+                ytdlpUtil.getFromYTDL(query, searchStart = nextSearchOffset, resultsGenerated = {})
+            }
+            currentCoroutineContext().ensureActive()
+            hasMoreSearchResults.value = if (usedNewPipe) {
+                // Keep a final retry available through yt-dlp when NewPipe stops returning cursors.
+                newPipeUtil.hasMoreSearchResults || fetched.isNotEmpty() ||
+                    (activeSearchQuery != null && nextSearchOffset > 1)
+            } else {
+                fetched.size >= 100
+            }
+            nextSearchOffset += fetched.size
+            if (!usedNewPipe) {
+                val existingUrls = resultDao.getURLs().toHashSet()
+                val newItems = fetched.filter { existingUrls.add(it.url) }
+                if (newItems.isNotEmpty()) {
+                    val ids = insertResults(newItems)
+                    newItems.forEachIndexed { index, item -> item.id = ids[index] }
+                    itemCount.value = itemCount.value.coerceAtLeast(0) + newItems.size
+                }
+            }
+            fetched
+        } finally {
+            isLoadingMoreSearchResults.value = false
+        }
     }
 
     private suspend fun getYoutubeWatchVideos(inputQuery: String, resetResults: Boolean, addToResults: Boolean) : List<ResultItem> {
@@ -402,6 +466,10 @@ class ResultRepository(private val resultDao: ResultDao, commandTemplateDao: Com
 
     suspend fun deleteAll(){
         itemCount.value = 0
+        hasMoreSearchResults.value = false
+        isLoadingMoreSearchResults.value = false
+        activeSearchQuery = null
+        nextSearchOffset = 1
         cancelDeArrowLookups()
         resultDao.deleteAll()
     }

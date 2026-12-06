@@ -24,6 +24,7 @@ import com.deniscerri.ytdl.database.repository.DownloadRepository
 import com.deniscerri.ytdl.util.Extensions.loadThumbnail
 import com.deniscerri.ytdl.util.Extensions.popup
 import com.deniscerri.ytdl.util.FileUtil
+import com.deniscerri.ytdl.util.DownloadProgressUi
 import com.deniscerri.ytdl.util.WorkerEventBus
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.progressindicator.LinearProgressIndicator
@@ -73,6 +74,8 @@ class ActiveDownloadMinifiedAdapter(onItemClickListener: OnItemClickListener, ac
         val latest = WorkerEventBus.latest.value[item.id]
         progressBar.progress = latest?.progress ?: 0
         progressBar.isIndeterminate = true
+        card.findViewById<View>(R.id.download_progress_details)?.tag = "${item.id}##progress_details"
+        DownloadProgressUi.bind(card, item, latest?.progress ?: 0, latest?.output.orEmpty())
 
         //OUTPUT ------------------------------------------------------------
         val output = card.findViewById<TextView>(R.id.output)

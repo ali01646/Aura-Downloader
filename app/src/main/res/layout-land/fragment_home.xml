@@ -199,7 +199,7 @@
             android:clipToPadding="false"
             android:orientation="vertical"
             android:paddingBottom="200dp"
-            android:scrollbars="none"
+            android:scrollbars="vertical"
             app:layoutManager="androidx.recyclerview.widget.GridLayoutManager"
             app:spanCount="2" />
 

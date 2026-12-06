@@ -136,7 +136,8 @@
                     android:contentDescription="@string/audio"
                     android:layout_height="55dp"
                     android:layout_marginHorizontal="5dp"
-                    app:icon="@drawable/ic_music"
+                    app:icon="@drawable/ic_neon_audio_download"
+                    app:iconSize="40dp"
                     app:layout_constraintEnd_toStartOf="@+id/download_video"
                     app:layout_constraintTop_toTopOf="parent" />
 
@@ -150,7 +151,8 @@
                     android:stateListAnimator="@null"
                     android:contentDescription="@string/video"
                     android:layout_marginHorizontal="5dp"
-                    app:icon="@drawable/ic_video"
+                    app:icon="@drawable/ic_neon_video_download"
+                    app:iconSize="40dp"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="parent" />
 

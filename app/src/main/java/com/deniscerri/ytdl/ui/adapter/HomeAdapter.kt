@@ -2,6 +2,7 @@ package com.deniscerri.ytdl.ui.adapter
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Color
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +21,8 @@ import com.deniscerri.ytdl.R
 import com.deniscerri.ytdl.database.enums.DownloadType
 import com.deniscerri.ytdl.database.models.ResultItem
 import com.deniscerri.ytdl.util.DragSelectTouchListener
+import com.deniscerri.ytdl.util.AnimationUtil
+import com.deniscerri.ytdl.util.animateEntrance
 import com.deniscerri.ytdl.util.Extensions.loadThumbnail
 import com.deniscerri.ytdl.util.Extensions.popup
 import com.google.android.material.button.MaterialButton
@@ -35,6 +38,8 @@ class HomeAdapter(onItemClickListener: OnItemClickListener, activity: Activity) 
     private val onItemClickListener: OnItemClickListener
     private val activity: Activity
     private val sharedPreferences: SharedPreferences
+
+    override fun isSelectablePosition(position: Int) = position in 0 until itemCount
 
     init {
         checkedItems = mutableSetOf()
@@ -61,6 +66,8 @@ class HomeAdapter(onItemClickListener: OnItemClickListener, activity: Activity) 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val video = getItem(position) ?: return
         val card = holder.cardView
+        card.strokeColor = Color.rgb(204, 74, 191)
+        card.strokeWidth = (2 * card.resources.displayMetrics.density).toInt()
         card.popup()
 
         val uiHandler = Handler(Looper.getMainLooper())
@@ -86,17 +93,27 @@ class HomeAdapter(onItemClickListener: OnItemClickListener, activity: Activity) 
             duration.text = video.duration
         }
 
+        card.animateEntrance()
+
         // BUTTONS ----------------------------------
         val videoURL = video.url
         val musicBtn = card.findViewById<MaterialButton>(R.id.download_music)
+        AnimationUtil.applyAuraDownloadStyle(musicBtn, R.drawable.ic_neon_audio_download)
         musicBtn.tag = "$videoURL##audio"
         musicBtn.setTag(R.id.cancelDownload, "false")
-        musicBtn.setOnClickListener { onItemClickListener.onButtonClick(video, DownloadType.audio) }
+        musicBtn.setOnClickListener {
+            AnimationUtil.animateBounce(it)
+            onItemClickListener.onButtonClick(video, DownloadType.audio)
+        }
         musicBtn.setOnLongClickListener{ onItemClickListener.onLongButtonClick(video, DownloadType.audio); true}
         val videoBtn = card.findViewById<MaterialButton>(R.id.download_video)
+        AnimationUtil.applyAuraDownloadStyle(videoBtn, R.drawable.ic_neon_video_download)
         videoBtn.tag = "$videoURL##video"
         videoBtn.setTag(R.id.cancelDownload, "false")
-        videoBtn.setOnClickListener { onItemClickListener.onButtonClick(video, DownloadType.video) }
+        videoBtn.setOnClickListener {
+            AnimationUtil.animateBounce(it)
+            onItemClickListener.onButtonClick(video, DownloadType.video)
+        }
         videoBtn.setOnLongClickListener{ onItemClickListener.onLongButtonClick(video, DownloadType.video); true}
 
 

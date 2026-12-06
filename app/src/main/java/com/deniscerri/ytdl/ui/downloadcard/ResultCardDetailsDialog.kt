@@ -7,12 +7,14 @@ import android.widget.Toast
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.annotation.SuppressLint
+import android.animation.ValueAnimator
 import android.app.Dialog
 import android.app.DownloadManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
@@ -23,7 +25,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.os.bundleOf
@@ -59,7 +60,9 @@ import com.deniscerri.ytdl.util.Extensions.setFullScreen
 import com.deniscerri.ytdl.util.NotificationUtil
 import com.deniscerri.ytdl.util.UiUtil
 import com.deniscerri.ytdl.util.VideoPlayerUtil
+import com.deniscerri.ytdl.util.NeonGradientIconDrawable
 import com.deniscerri.ytdl.util.WorkerEventBus
+import com.deniscerri.ytdl.util.DownloadProgressUi
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -77,9 +80,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import android.view.animation.LinearInterpolator
 
 
 class ResultCardDetailsDialog : BottomSheetDialogFragment(), GenericDownloadAdapter.OnItemClickListener, ActiveDownloadMinifiedAdapter.OnItemClickListener {
+    private var actionRingAnimator: ValueAnimator? = null
+    private val actionRingIcons = mutableListOf<NeonGradientIconDrawable>()
     private lateinit var notificationUtil: NotificationUtil
     private lateinit var videoView: PlayerView
     private lateinit var downloadViewModel: DownloadViewModel
@@ -168,8 +174,37 @@ class ResultCardDetailsDialog : BottomSheetDialogFragment(), GenericDownloadAdap
         val downloadThumb = view.findViewById<MaterialButton>(R.id.download_thumb)
         val title = view.findViewById<TextView>(R.id.title)
         val bottomInfo = view.findViewById<TextView>(R.id.bottom_info)
-        val downloadMusic = view.findViewById<Button>(R.id.download_music)
-        val downloadVideo = view.findViewById<Button>(R.id.download_video)
+        val downloadMusic = view.findViewById<MaterialButton>(R.id.download_music)
+        val downloadVideo = view.findViewById<MaterialButton>(R.id.download_video)
+        actionRingIcons.clear()
+        val darkMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        listOf(
+            downloadMusic to R.drawable.ic_neon_audio_download,
+            downloadVideo to R.drawable.ic_neon_video_download
+        ).forEach { (button, iconRes) ->
+            button.iconTint = null
+            button.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+            button.iconSize = (40 * resources.displayMetrics.density).toInt()
+            button.iconPadding = 0
+            button.setPadding(0, 0, 0, 0)
+            if (darkMode) {
+                button.backgroundTintList = ColorStateList.valueOf(
+                    MaterialColors.getColor(button, com.google.android.material.R.attr.colorSurfaceContainerHigh)
+                )
+                button.strokeWidth = resources.displayMetrics.density.toInt().coerceAtLeast(1)
+                button.strokeColor = ColorStateList.valueOf(
+                    MaterialColors.getColor(button, androidx.appcompat.R.attr.colorPrimary)
+                )
+            }
+            val icon = NeonGradientIconDrawable(
+                androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(), iconRes)!!,
+                resources.displayMetrics.density,
+                ringAlwaysVisible = true,
+                darkMode = darkMode
+            )
+            button.icon = icon
+            actionRingIcons += icon
+        }
 
         val runningRecycler = view.findViewById<RecyclerView>(R.id.running_recycler)
         val running = view.findViewById<TextView>(R.id.running)
@@ -212,9 +247,15 @@ class ResultCardDetailsDialog : BottomSheetDialogFragment(), GenericDownloadAdap
 
                     val progress = work.progress.getInt("progress", 0)
                     val progressBar = view.findViewWithTag<LinearProgressIndicator>("$id##progress")
+                    val progressDetails = view.findViewWithTag<View>("$id##progress_details")
+                    val downloadItem = activeAdapter.currentList.firstOrNull { it?.id == id }
                     requireActivity().runOnUiThread {
                         try {
                             progressBar?.setProgressCompat(progress, true)
+                            if (downloadItem != null && progressDetails != null) {
+                                val latest = WorkerEventBus.latest.value[id]
+                                DownloadProgressUi.bind(progressDetails, downloadItem, progress, latest?.output.orEmpty())
+                            }
                         }catch (ignored: Exception) {}
                     }
                 }
@@ -352,11 +393,16 @@ class ResultCardDetailsDialog : BottomSheetDialogFragment(), GenericDownloadAdap
                 WorkerEventBus.events.collectLatest { event ->
                     val progressBar = requireView().findViewWithTag<LinearProgressIndicator>("${event.downloadItemID}##progress")
                     val outputText = requireView().findViewWithTag<TextView>("${event.downloadItemID}##output")
+                    val progressDetails = requireView().findViewWithTag<View>("${event.downloadItemID}##progress_details")
+                    val downloadItem = activeAdapter.currentList.firstOrNull { it?.id == event.downloadItemID }
 
                     requireActivity().runOnUiThread {
                         try {
                             progressBar?.setProgressCompat(event.progress, true)
                             outputText?.text = event.output
+                            if (downloadItem != null && progressDetails != null) {
+                                DownloadProgressUi.bind(progressDetails, downloadItem, event.progress, event.output)
+                            }
                         }catch (ignored: Exception) {}
                     }
                 }
@@ -560,5 +606,27 @@ class ResultCardDetailsDialog : BottomSheetDialogFragment(), GenericDownloadAdap
         findNavController().navigate(
             R.id.downloadQueueMainFragment
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (actionRingIcons.isNotEmpty() && actionRingAnimator?.isRunning != true) {
+            actionRingAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+                duration = 5_500L
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener { animator ->
+                    val rotation = animator.animatedValue as Float
+                    actionRingIcons.forEach { it.setRotation(rotation) }
+                }
+                start()
+            }
+        }
+    }
+
+    override fun onPause() {
+        actionRingAnimator?.cancel()
+        actionRingAnimator = null
+        super.onPause()
     }
 }

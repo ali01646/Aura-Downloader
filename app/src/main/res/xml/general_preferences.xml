@@ -157,15 +157,6 @@
             android:title="@string/preferred_home_screen" />
 
         <ListPreference
-            android:defaultValue="always"
-            android:entries="@array/label_visibility"
-            android:entryValues="@array/label_visibility_values"
-            android:icon="@drawable/baseline_disabled_visible_24"
-            app:key="label_visibility"
-            app:useSimpleSummaryProvider="true"
-            app:title="@string/label_visibility" />
-
-        <ListPreference
             android:defaultValue="ytsearch"
             android:entries="@array/search_engines"
             android:entryValues="@array/search_engines_values"

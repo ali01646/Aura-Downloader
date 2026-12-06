@@ -75,16 +75,6 @@ object GeneralSettingsModule : SettingModule {
                     }
                 }
             }
-            "label_visibility" -> {
-                pref.apply {
-                    isVisible = !context.resources.getBoolean(R.bool.uses_side_nav)
-                    setOnPreferenceChangeListener { _, _ ->
-                        ThemeUtil.recreateMain()
-                        host.refreshUI()
-                        true
-                    }
-                }
-            }
             "navigation_bar" -> {
                 pref.apply {
                     NavbarUtil.init(context)

@@ -96,15 +96,7 @@ object NavbarUtil {
     }
 
     fun NavigationBarView.setLabelVisibility() {
-        val labelVisibilityMode = when (
-            settings.getString("label_visibility", "always")
-        ) {
-            "always" -> NavigationBarView.LABEL_VISIBILITY_LABELED
-            "selected" -> NavigationBarView.LABEL_VISIBILITY_SELECTED
-            "never" -> NavigationBarView.LABEL_VISIBILITY_UNLABELED
-            else -> NavigationBarView.LABEL_VISIBILITY_AUTO
-        }
-        this.labelVisibilityMode = labelVisibilityMode
+        labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_UNLABELED
     }
 
     fun NavigationBarView.applyNavBarStyle(): Int {

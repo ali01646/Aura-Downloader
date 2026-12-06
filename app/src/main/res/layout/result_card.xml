@@ -22,12 +22,12 @@
             app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
             app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:strokeColor="?attr/colorPrimary"
             app:checkedIconTint="?attr/colorPrimary"
             app:cardMaxElevation="12dp"
             app:cardPreventCornerOverlap="true"
             android:checkable="true"
-            app:strokeWidth="0dp"
+            app:strokeColor="?attr/colorPrimary"
+            app:strokeWidth="2dp"
             android:layout_margin="10dp">
 
             <androidx.appcompat.widget.AppCompatImageView
@@ -130,7 +130,10 @@
                     android:layout_height="55dp"
                     android:layout_marginVertical="10dp"
                     android:layout_marginHorizontal="5dp"
-                    app:icon="@drawable/ic_music"
+                    app:backgroundTint="?attr/colorPrimary"
+                    app:icon="@drawable/ic_neon_audio_download"
+                    app:iconSize="40dp"
+                    app:iconTint="@null"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toStartOf="@+id/download_video" />
 
@@ -145,7 +148,10 @@
                     android:contentDescription="@string/video"
                     app:borderWidth="0dp"
                     android:outlineProvider="none"
-                    app:icon="@drawable/ic_video"
+                    app:backgroundTint="?attr/colorPrimary"
+                    app:icon="@drawable/ic_neon_video_download"
+                    app:iconSize="40dp"
+                    app:iconTint="@null"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent" />
 

@@ -5,7 +5,11 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
+import android.graphics.Rect
+import android.graphics.drawable.Animatable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,16 +17,22 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import android.view.Gravity
 import android.view.WindowInsets
 import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import android.animation.ValueAnimator
 import androidx.activity.result.ActivityResultLauncher
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.forEach
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.ViewModelProvider
@@ -47,7 +57,6 @@ import com.deniscerri.ytdl.ui.home.HomeFragment
 import com.deniscerri.ytdl.ui.downloads.DownloadQueueMainFragment
 import com.deniscerri.ytdl.ui.downloads.HistoryFragment
 import com.deniscerri.ytdl.ui.more.settings.SettingsActivity
-import com.deniscerri.ytdl.ui.welcome.WelcomeActivity
 import com.deniscerri.ytdl.work.background.UpdateCheckWorker
 import com.deniscerri.ytdl.util.ApkInstallUtil
 import com.deniscerri.ytdl.util.BgUtilsPoTokenGeneratorUtil
@@ -55,10 +64,13 @@ import com.deniscerri.ytdl.util.CrashListener
 import com.deniscerri.ytdl.util.NavbarUtil
 import com.deniscerri.ytdl.util.NavbarUtil.applyNavBarStyle
 import com.deniscerri.ytdl.util.ThemeUtil
+import com.deniscerri.ytdl.util.NeonGradientIconDrawable
+import com.deniscerri.ytdl.util.RotatingGradientBorderDrawable
 import com.deniscerri.ytdl.util.UpdateUtil
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.elevation.SurfaceColors
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.navigation.NavigationView
 import com.google.android.material.navigationrail.NavigationRailView
@@ -71,6 +83,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import android.view.animation.LinearInterpolator
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.Reader
@@ -93,22 +106,61 @@ class MainActivity : BaseActivity() {
     private lateinit var navHostFragment : NavHostFragment
     private lateinit var navController : NavController
     private var loadingRuntimeDialog: androidx.appcompat.app.AlertDialog? = null
+    private var navigationRingAnimator: ValueAnimator? = null
+    private var legacySplashAnimator: ValueAnimator? = null
 
     lateinit var installLauncher: ActivityResultLauncher<Intent>
         private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // first run: the welcome flow asks for permissions and update preferences, then reopens this
-        if (WelcomeActivity.isNeeded(PreferenceManager.getDefaultSharedPreferences(this))) {
-            startActivity(Intent(this, WelcomeActivity::class.java).putExtra(WelcomeActivity.EXTRA_NEXT_INTENT, intent))
-            finish()
-            return
+        installSplashScreen().setOnExitAnimationListener { splash ->
+            val density = resources.displayMetrics.density
+            val iconView = splash.iconView
+            ((iconView as? android.widget.ImageView)?.drawable as? Animatable)?.start()
+
+            val hostPosition = IntArray(2)
+            val iconPosition = IntArray(2)
+            splash.view.getLocationOnScreen(hostPosition)
+            iconView.getLocationOnScreen(iconPosition)
+            val ringBounds = Rect(
+                iconPosition[0] - hostPosition[0],
+                iconPosition[1] - hostPosition[1],
+                iconPosition[0] - hostPosition[0] + iconView.width,
+                iconPosition[1] - hostPosition[1] + iconView.height
+            ).apply { inset((-4f * density).toInt(), (-4f * density).toInt()) }
+            val glowRing = RotatingGradientBorderDrawable(density, circular = true).apply {
+                bounds = ringBounds
+            }
+            splash.view.overlay.add(glowRing)
+
+            ValueAnimator.ofFloat(0f, 360f).apply {
+                duration = 900L
+                interpolator = LinearInterpolator()
+                addUpdateListener { glowRing.setRotation(it.animatedValue as Float) }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        splash.view.overlay.remove(glowRing)
+                        splash.iconView.animate()
+                            .scaleX(1.1f)
+                            .scaleY(1.1f)
+                            .setDuration(280)
+                            .start()
+                        splash.view.animate()
+                            .alpha(0f)
+                            .setDuration(280)
+                            .withEndAction { splash.remove() }
+                            .start()
+                    }
+                })
+                start()
+            }
         }
+        super.onCreate(savedInstanceState)
         CrashListener(this).registerExceptionHandler()
         ThemeUtil.updateTheme(this)
         window.navigationBarColor = SurfaceColors.SURFACE_2.getColor(this)
         setContentView(R.layout.activity_main)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) showLegacyAnimatedSplashOverlay()
         context = baseContext
 
         resultViewModel = ViewModelProvider(this)[ResultViewModel::class.java]
@@ -124,8 +176,8 @@ class MainActivity : BaseActivity() {
             }
         }
 
-        // new users already went through the permissions page, so only the required ones are re-checked
-        askPermissions(includeOptional = !preferences.getBoolean(WelcomeActivity.PREF_COMPLETED, false))
+        // Open straight into the app; request only essential legacy storage access when needed.
+        askPermissions(includeOptional = false)
 
         navHostFragment = supportFragmentManager.findFragmentById(R.id.frame_layout) as NavHostFragment
         navController = navHostFragment.findNavController()
@@ -160,6 +212,22 @@ class MainActivity : BaseActivity() {
             val showingDownloadQueue = NavbarUtil.getNavBarItems(this@MainActivity).any { n -> n.itemId == R.id.downloadQueueMainFragment && n.isVisible }
 
             setupWithNavController(navController)
+            val accent = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
+            val darkMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            itemIconTintList = null
+            itemTextColor = null
+            labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_UNLABELED
+            // Keep the selected destination obvious even with labels hidden.
+            itemActiveIndicatorColor = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            itemRippleColor = ColorStateList.valueOf((accent and 0x00FFFFFF) or 0x26000000)
+            // The larger drawable canvas leaves room for a rotating ring around the icon.
+            itemIconSize = (40 * resources.displayMetrics.density).toInt()
+            menu.forEach { menuItem ->
+                menuItem.icon?.let { source ->
+                    val icon = source.constantState?.newDrawable(resources)?.mutate() ?: source.mutate()
+                    menuItem.icon = NeonGradientIconDrawable(icon, resources.displayMetrics.density, darkMode = darkMode)
+                }
+            }
             setOnItemReselectedListener {
                 when (it.itemId) {
                     R.id.homeFragment -> {
@@ -300,7 +368,7 @@ class MainActivity : BaseActivity() {
         val intent = intent
         handleIntents(intent)
 
-        callAutoUpdates(firstRun = intent.getBooleanExtra(WelcomeActivity.EXTRA_FROM_WELCOME, false))
+        callAutoUpdates()
         UpdateCheckWorker.sync(applicationContext)
     }
     override fun onSaveInstanceState(savedInstanceState: Bundle) {
@@ -389,6 +457,80 @@ class MainActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         window.statusBarColor = getColor(android.R.color.transparent)
+        startNavigationRingAnimation()
+    }
+
+    /** Android 11 and earlier show the launch window background as a static drawable. */
+    private fun showLegacyAnimatedSplashOverlay() {
+        val content = findViewById<FrameLayout>(android.R.id.content)
+        val density = resources.displayMetrics.density
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface))
+            isClickable = true
+            isFocusable = true
+        }
+        val iconHost = FrameLayout(this)
+        val iconView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(
+                androidx.appcompat.content.res.AppCompatResources.getDrawable(this@MainActivity, R.drawable.avd_aura_splash)
+            )
+        }
+        val iconSize = (248 * density).toInt()
+        iconHost.addView(iconView, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
+        val ring = RotatingGradientBorderDrawable(density, circular = true)
+        iconHost.foreground = ring
+        val hostSize = (280 * density).toInt()
+        overlay.addView(iconHost, FrameLayout.LayoutParams(hostSize, hostSize, Gravity.CENTER))
+        content.addView(overlay, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        overlay.bringToFront()
+
+        overlay.post {
+            (iconView.drawable as? Animatable)?.start()
+            legacySplashAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+                duration = 1_100L
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener { ring.setRotation(it.animatedValue as Float) }
+                start()
+            }
+            overlay.postDelayed({
+                legacySplashAnimator?.cancel()
+                legacySplashAnimator = null
+                overlay.animate()
+                    .alpha(0f)
+                    .setDuration(280L)
+                    .withEndAction { content.removeView(overlay) }
+                    .start()
+            }, 1_100L)
+        }
+    }
+
+    override fun onPause() {
+        navigationRingAnimator?.cancel()
+        navigationRingAnimator = null
+        super.onPause()
+    }
+
+    private fun startNavigationRingAnimation() {
+        val navBar = navigationBarView ?: return
+        if (navigationRingAnimator?.isRunning == true) return
+
+        navigationRingAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 5_500L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { animator ->
+                val rotation = animator.animatedValue as Float
+                navBar.menu.forEach { item ->
+                    (item.icon as? NeonGradientIconDrawable)?.setRotation(rotation)
+                }
+            }
+            start()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -2,11 +2,11 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android" android:theme="@style/BaseTheme">
 
     <item android:title="@string/home"
-        android:icon="@drawable/ic_home"
+        android:icon="@drawable/ic_neon_home"
         android:checkable="true"
         android:id="@+id/homeFragment"/>
     <item android:title="@string/downloads"
-        android:icon="@drawable/ic_downloads"
+        android:icon="@drawable/ic_neon_downloads"
         android:checkable="true"
         android:id="@+id/historyFragment"/>
     <item android:title="@string/terminal"
@@ -22,7 +22,7 @@
         android:checkable="true"
         android:id="@+id/commandTemplatesFragment"/>
     <item android:title="@string/download_queue"
-        android:icon="@drawable/baseline_downloading_24"
+        android:icon="@drawable/ic_neon_queue"
         android:checkable="true"
         android:id="@+id/downloadQueueMainFragment"/>
     <item android:title="@string/cookies"

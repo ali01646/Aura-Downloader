@@ -11,11 +11,15 @@ import kotlin.math.min
  * The adapter's own long click still toggles the first card, this only spreads that card's new state over the range.
  * Auto scrolls when the finger gets near the top or bottom edge
  */
-class DragSelectTouchListener private constructor(private val recyclerView: RecyclerView) : RecyclerView.OnItemTouchListener {
+class DragSelectTouchListener private constructor(
+    private val recyclerView: RecyclerView,
+    private val selectableAdapter: Selectable? = recyclerView.adapter as? Selectable
+) : RecyclerView.OnItemTouchListener {
 
     interface Selectable {
         fun isItemSelected(position: Int): Boolean
         fun setItemSelected(position: Int, selected: Boolean)
+        fun isSelectablePosition(position: Int): Boolean = true
     }
 
     companion object {
@@ -24,8 +28,8 @@ class DragSelectTouchListener private constructor(private val recyclerView: Recy
             private set
 
         /** the recycler view's adapter must implement [Selectable] */
-        fun attach(recyclerView: RecyclerView) {
-            recyclerView.addOnItemTouchListener(DragSelectTouchListener(recyclerView))
+        fun attach(recyclerView: RecyclerView, selectableAdapter: Selectable? = null) {
+            recyclerView.addOnItemTouchListener(DragSelectTouchListener(recyclerView, selectableAdapter))
         }
     }
 
@@ -46,9 +50,9 @@ class DragSelectTouchListener private constructor(private val recyclerView: Recy
 
     private val gestureDetector = GestureDetector(recyclerView.context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onLongPress(e: MotionEvent) {
-            if (recyclerView.adapter !is Selectable) return
+            if (selectableAdapter == null) return
             val position = positionAt(e.x, e.y)
-            if (position == RecyclerView.NO_POSITION) return
+            if (position == RecyclerView.NO_POSITION || !selectableAdapter.isSelectablePosition(position)) return
             anchor = position
             current = position
             anchorSelected = null
@@ -109,12 +113,13 @@ class DragSelectTouchListener private constructor(private val recyclerView: Recy
             x.coerceIn(0f, recyclerView.width - 1f),
             y.coerceIn(0f, recyclerView.height - 1f)
         ) ?: return RecyclerView.NO_POSITION
-        return recyclerView.getChildAdapterPosition(child)
+        val position = recyclerView.getChildAdapterPosition(child)
+        return if (selectableAdapter?.isSelectablePosition(position) == false) RecyclerView.NO_POSITION else position
     }
 
     private fun updateSelection() {
         if (!active) return
-        val adapter = recyclerView.adapter as? Selectable ?: return
+        val adapter = selectableAdapter ?: return
         val position = positionAt(lastX, lastY)
         if (position == RecyclerView.NO_POSITION || position == current) return
         val state = anchorSelected ?: adapter.isItemSelected(anchor).also { anchorSelected = it }

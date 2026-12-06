@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/aura_splash_vector">
+    <target
+        android:name="splash_logo"
+        android:animation="@animator/aura_splash_pop" />
+    <target
+        android:name="splash_glow"
+        android:animation="@animator/aura_splash_glow_pulse" />
+    <target
+        android:name="glow_sweep"
+        android:animation="@animator/aura_splash_sweep" />
+    <target
+        android:name="glow_outer"
+        android:animation="@animator/aura_splash_glow_outer" />
+    <target
+        android:name="glow_inner"
+        android:animation="@animator/aura_splash_glow_inner" />
+</animated-vector>

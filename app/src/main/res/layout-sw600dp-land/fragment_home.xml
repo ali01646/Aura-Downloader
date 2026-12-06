@@ -197,7 +197,7 @@
             android:id="@+id/recyclerViewHome"
             android:orientation="vertical"
             android:layout_height="wrap_content"
-            android:scrollbars="none"
+            android:scrollbars="vertical"
             android:layout_below="@id/playlist_selection_chips_scrollview"
             android:clipToPadding="false"
             android:paddingBottom="200dp"

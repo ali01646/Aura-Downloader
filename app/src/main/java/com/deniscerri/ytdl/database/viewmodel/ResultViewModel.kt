@@ -195,6 +195,16 @@ class ResultViewModel(private val application: Application) : AndroidViewModel(a
         playlistFilter.value = p
     }
 
+    fun loadMoreSearchResults() = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            repository.loadMoreSearchResults()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            uiState.update { it.copy(errorMessage = e.message ?: e.toString()) }
+        }
+    }
+
     private fun resetPlaylistFilter() = viewModelScope.launch(Dispatchers.Main) {
         playlistFilter.value = ""
     }

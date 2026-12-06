@@ -73,7 +73,7 @@ object RuntimeManager {
     private var updateLatch = CountDownLatch(1)
     private val updateLock = Any()
 
-    const val BASENAME = "ytdlnis"
+    const val BASENAME = "Aura Downloader"
     const val ytdlpDirName = "yt-dlp"
     const val ytdlpBin = "yt-dlp"
 

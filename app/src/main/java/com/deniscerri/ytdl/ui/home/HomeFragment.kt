@@ -1,6 +1,10 @@
 package com.deniscerri.ytdl.ui.home
 
+import com.deniscerri.ytdl.util.animateEntrance
+import com.deniscerri.ytdl.util.AnimationUtil
+
 import android.annotation.SuppressLint
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
@@ -48,7 +52,9 @@ import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.RecyclerView
+import android.view.animation.LinearInterpolator
 import com.deniscerri.ytdl.MainActivity
 import com.deniscerri.ytdl.R
 import com.deniscerri.ytdl.database.enums.DownloadType
@@ -60,19 +66,22 @@ import com.deniscerri.ytdl.database.viewmodel.DownloadViewModel
 import com.deniscerri.ytdl.database.viewmodel.HistoryViewModel
 import com.deniscerri.ytdl.database.viewmodel.ResultViewModel
 import com.deniscerri.ytdl.ui.adapter.HomeAdapter
+import com.deniscerri.ytdl.ui.adapter.LoadMoreAdapter
+import com.deniscerri.ytdl.util.RotatingGradientBorderDrawable
+import com.deniscerri.ytdl.util.AnimatedGradientTitleSpan
 import com.deniscerri.ytdl.ui.adapter.SearchSuggestionsAdapter
 import com.deniscerri.ytdl.ui.more.cookies.WebViewActivity
 import com.deniscerri.ytdl.util.DragSelectTouchListener
 import com.deniscerri.ytdl.util.Extensions.enableFastScroll
 import com.deniscerri.ytdl.util.Extensions.isURL
 import com.deniscerri.ytdl.util.NotificationUtil
-import com.deniscerri.ytdl.util.ThemeUtil
 import com.deniscerri.ytdl.core.RuntimeManager
 import com.deniscerri.ytdl.util.UiUtil
 import com.facebook.shimmer.ShimmerFrameLayout
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
@@ -84,6 +93,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.paging.LoadState
@@ -101,6 +111,7 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
     FailedFetchesBottomSheetDialog.Listener, UpdatesDialog.Listener {
     private var inputQueries: MutableList<String>? = null
     private lateinit var homeAdapter: HomeAdapter
+    private var loadMoreAdapter: LoadMoreAdapter? = null
     private var totalCount: Int = 0
     private var firstResult: ResultItem? = null
     private var searchSuggestionsAdapter: SearchSuggestionsAdapter? = null
@@ -128,6 +139,11 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
     private var layoutinflater: LayoutInflater? = null
     private var shimmerCards: ShimmerFrameLayout? = null
     private var searchBar: SearchBar? = null
+    private var searchBarShell: MaterialCardView? = null
+    private var searchBorderDrawable: RotatingGradientBorderDrawable? = null
+    private var searchBorderAnimator: ValueAnimator? = null
+    private var titleGradientSpans: List<AnimatedGradientTitleSpan> = emptyList()
+    private var titleGradientAnimator: ValueAnimator? = null
     private var searchView: SearchView? = null
     private var providersChipGroup: ChipGroup? = null
     private var chipGroupDivider: View? = null
@@ -175,6 +191,7 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
 
         //initViews
         searchBar = view.findViewById(R.id.search_bar)
+        searchBarShell = view.findViewById(R.id.search_bar_shell)
         searchView = view.findViewById(R.id.search_view)
         appBarLayout = view.findViewById(R.id.home_appbarlayout)
         materialToolbar = view.findViewById(R.id.home_toolbar)
@@ -187,17 +204,28 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
         playlistNameFilterScrollView = view.findViewById(R.id.playlist_selection_chips_scrollview)
         playlistNameFilterChipGroup = view.findViewById(R.id.playlist_selection_chips)
 
-        runCatching { materialToolbar!!.title = ThemeUtil.getStyledAppName(requireContext()) }
+        searchBar?.animateEntrance(100)
+        homeFabs?.animateEntrance(200)
+
+        updateToolbarTitle()
 
         homeAdapter =
             HomeAdapter(
                 this,
                 requireActivity()
             )
+        loadMoreAdapter = LoadMoreAdapter {
+            resultViewModel.loadMoreSearchResults()
+        }
         recyclerView = view.findViewById(R.id.recyclerViewHome)
-        recyclerView?.layoutManager = GridLayoutManager(context, resources.getInteger(R.integer.grid_size))
-        recyclerView?.adapter = homeAdapter
-        recyclerView?.let { DragSelectTouchListener.attach(it) }
+        val gridLayoutManager = GridLayoutManager(context, resources.getInteger(R.integer.grid_size))
+        gridLayoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int =
+                if (position >= homeAdapter.itemCount) gridLayoutManager.spanCount else 1
+        }
+        recyclerView?.layoutManager = gridLayoutManager
+        recyclerView?.adapter = ConcatAdapter(homeAdapter, loadMoreAdapter!!)
+        recyclerView?.let { DragSelectTouchListener.attach(it, homeAdapter) }
         recyclerView?.enableFastScroll()
 
         shimmerCards = view.findViewById(R.id.shimmer_results_framelayout)
@@ -250,6 +278,18 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
                     downloadAllFab!!.visibility = GONE
                 }
                 quickLaunchSheet = true
+            }
+        }
+
+        lifecycleScope.launch {
+            combine(
+                resultViewModel.repository.hasMoreSearchResults,
+                resultViewModel.repository.isLoadingMoreSearchResults,
+                resultViewModel.playlistFilter
+            ) { hasMore, loading, filter ->
+                (hasMore && filter.isEmpty()) to loading
+            }.collectLatest { (hasMore, loading) ->
+                loadMoreAdapter?.setState(hasMore, loading)
             }
         }
 
@@ -389,7 +429,24 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
     private fun updateToolbarTitle() {
         val toolbar = materialToolbar ?: return
         val context = context ?: return
-        val title = SpannableStringBuilder(ThemeUtil.getStyledAppName(context))
+        val appName = getString(R.string.app_name)
+        val title = SpannableStringBuilder(appName)
+        val glowRadius = 3f * resources.displayMetrics.density
+        val spans = mutableListOf<AnimatedGradientTitleSpan>()
+        var letterIndex = 0
+        val letterCount = appName.count { it.isLetter() }.coerceAtLeast(1)
+        appName.forEachIndexed { index, character ->
+            if (character.isLetter()) {
+                val span = AnimatedGradientTitleSpan(
+                    titleGradientColor(letterIndex.toFloat() / letterCount),
+                    glowRadius
+                )
+                title.setSpan(span, index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                spans.add(span)
+                letterIndex++
+            }
+        }
+        titleGradientSpans = spans
         if (sharedPreferences?.getBoolean("incognito", false) == true) {
             AppCompatResources.getDrawable(context, R.drawable.ic_incognito)?.let {
                 val size = (28 * resources.displayMetrics.density).toInt()
@@ -401,9 +458,92 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
         toolbar.title = title
     }
 
+    private fun startSearchBorderAnimation() {
+        val shell = searchBarShell ?: return
+        if (searchBorderAnimator?.isRunning == true) return
+
+        val border = RotatingGradientBorderDrawable(shell.resources.displayMetrics.density)
+        searchBorderDrawable = border
+        shell.foreground = border
+
+        searchBorderAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 5_500L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { animator ->
+                border.setRotation(animator.animatedValue as Float)
+            }
+            start()
+        }
+    }
+
+    private fun stopSearchBorderAnimation() {
+        searchBorderAnimator?.cancel()
+        searchBorderAnimator = null
+    }
+
+    private fun startTitleGradientAnimation() {
+        val spans = titleGradientSpans
+        if (spans.isEmpty()) return
+        if (titleGradientAnimator?.isRunning == true) return
+
+        titleGradientAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 3_200L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = LinearInterpolator()
+            addUpdateListener { animator ->
+                val progress = animator.animatedValue as Float
+                spans.forEachIndexed { index, span ->
+                    val position = ((index.toFloat() / spans.size) + progress) % 1f
+                    span.setColor(titleGradientColor(position))
+                }
+                materialToolbar?.postInvalidateOnAnimation()
+            }
+            start()
+        }
+    }
+
+    private fun titleGradientColor(position: Float): Int {
+        val colors = intArrayOf(0xFFFF4D6D.toInt(), 0xFF7C3AED.toInt(), 0xFF00D4FF.toInt(), 0xFFFF4D6D.toInt())
+        val scaled = position.coerceIn(0f, 0.9999f) * (colors.size - 1)
+        val segment = scaled.toInt()
+        val fraction = scaled - segment
+        val from = colors[segment]
+        val to = colors[segment + 1]
+        return Color.rgb(
+            (Color.red(from) + (Color.red(to) - Color.red(from)) * fraction).toInt(),
+            (Color.green(from) + (Color.green(to) - Color.green(from)) * fraction).toInt(),
+            (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * fraction).toInt()
+        )
+    }
+
+    private fun stopTitleGradientAnimation() {
+        titleGradientAnimator?.cancel()
+        titleGradientAnimator = null
+    }
+
+    override fun onPause() {
+        stopSearchBorderAnimation()
+        stopTitleGradientAnimation()
+        super.onPause()
+    }
+
+    override fun onDestroyView() {
+        stopSearchBorderAnimation()
+        stopTitleGradientAnimation()
+        searchBarShell?.foreground = null
+        searchBorderDrawable = null
+        searchBarShell = null
+        titleGradientSpans = emptyList()
+        super.onDestroyView()
+    }
+
     override fun onResume() {
         super.onResume()
         updateToolbarTitle()
+        startSearchBorderAnimation()
+        startTitleGradientAnimation()
 
         if(arguments?.getString("url") == null){
             if (!resultViewModel.uiState.value.processing){
@@ -981,6 +1121,7 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
     }
 
     override fun onClick(v: View) {
+        AnimationUtil.animateBounce(v)
         val viewIdName: String = try {
             v.tag.toString()
         } catch (e: Exception) {""}

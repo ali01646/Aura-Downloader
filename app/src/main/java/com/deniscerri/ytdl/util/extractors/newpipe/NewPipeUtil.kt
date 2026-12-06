@@ -26,6 +26,7 @@ import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -38,6 +39,12 @@ class NewPipeUtil(context: Context) {
     private val countryCode = sharedPreferences.getString("locale", "")!!.ifEmpty { "US" }
     private val language = LocaleUtil.currentLocale().language
     private val useAppLanguageForMetadata = sharedPreferences.getBoolean("use_app_language_for_metadata", false)
+    private var activeSearchHandler: SearchQueryHandler? = null
+    private var nextSearchPage: Page? = null
+    private val seenSearchUrls = mutableSetOf<String>()
+
+    val hasMoreSearchResults: Boolean
+        get() = nextSearchPage != null
 
     init {
         if (useAppLanguageForMetadata) {
@@ -88,55 +95,86 @@ class NewPipeUtil(context: Context) {
         }
     }
 
-    @Throws(JSONException::class)
-    fun search(query: String): Result<ArrayList<ResultItem>> {
+    private suspend fun search(
+        query: String,
+        filters: List<String>,
+        onPage: suspend (List<ResultItem>) -> Unit
+    ): Result<ArrayList<ResultItem>> {
+        activeSearchHandler = null
+        nextSearchPage = null
+        seenSearchUrls.clear()
         try {
-            val items = arrayListOf<ResultItem>()
-            val res = SearchInfo.getInfo(NewPipe.getService(ServiceList.YouTube.serviceId),
-                NewPipe.getService(ServiceList.YouTube.serviceId)
-                    .searchQHFactory
-                    .fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), ""))
-
-            if (res.relatedItems.isEmpty()) return Result.failure(Throwable())
-
-            for (i in 0 until res.relatedItems.size) {
-                val element = res.relatedItems[i]
-                if (element is StreamInfoItem) {
-                    if (element.duration <= 0) continue
-                    val v = createVideoFromStreamInfoItem(element, element.url) ?: continue
-                    items.add(v)
-                }
-            }
-            return Result.success(items)
-
-        }catch (e: Exception){
+            val service = NewPipe.getService(ServiceList.YouTube.serviceId)
+            val handler = service.searchQHFactory.fromQuery(query, filters, "")
+            activeSearchHandler = handler
+            return fetchSearchBatch(service, handler, null, onPage, fetchFirstPage = true)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
             return Result.failure(e)
         }
     }
 
-    @Throws(JSONException::class)
-    fun searchMusic(query: String): Result<ArrayList<ResultItem>> {
+    suspend fun loadMoreSearchResults(onPage: suspend (List<ResultItem>) -> Unit): Result<ArrayList<ResultItem>> {
+        val handler = activeSearchHandler ?: return Result.failure(Throwable("No active search"))
+        val page = nextSearchPage ?: return Result.success(arrayListOf())
+        return fetchSearchBatch(NewPipe.getService(ServiceList.YouTube.serviceId), handler, page, onPage)
+    }
+
+    private suspend fun fetchSearchBatch(
+        service: org.schabi.newpipe.extractor.StreamingService,
+        handler: SearchQueryHandler,
+        startingPage: Page?,
+        onPage: suspend (List<ResultItem>) -> Unit,
+        fetchFirstPage: Boolean = false
+    ): Result<ArrayList<ResultItem>> {
+        val batchItems = arrayListOf<ResultItem>()
+        var page = startingPage
         try {
-            val items = arrayListOf<ResultItem>()
-            val res = SearchInfo.getInfo(NewPipe.getService(ServiceList.YouTube.serviceId),
-                NewPipe.getService(ServiceList.YouTube.serviceId)
-                    .searchQHFactory
-                    .fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), ""))
-            if (res.relatedItems.isEmpty()) return Result.failure(Throwable())
-
-            for (i in 0 until res.relatedItems.size) {
-                val element = res.relatedItems[i]
-                if (element is StreamInfoItem) {
-                    if (element.duration <= 0) continue
-                    val v = createVideoFromStreamInfoItem(element, element.url) ?: continue
-                    items.add(v)
-                }
+            if (fetchFirstPage) {
+                val info = SearchInfo.getInfo(service, handler)
+                appendSearchItems(info.relatedItems, batchItems)
+                if (batchItems.isNotEmpty()) onPage(batchItems.toList())
+                page = if (info.hasNextPage()) info.nextPage else null
             }
-            return Result.success(items)
 
-        }catch (e: Exception){
-            return Result.failure(e)
+            var pageRequests = 0
+            while (page != null && batchItems.size < RESULTS_PER_SEARCH_BATCH && pageRequests < MAX_PAGES_PER_BATCH) {
+                val next = SearchInfo.getMoreItems(service, handler, page)
+                pageRequests++
+                val previousSize = batchItems.size
+                appendSearchItems(next.items, batchItems)
+                if (batchItems.size > previousSize) onPage(batchItems.subList(previousSize, batchItems.size).toList())
+                page = if (next.hasNextPage()) next.nextPage else null
+            }
+            nextSearchPage = page
+            return if (batchItems.isEmpty() && fetchFirstPage) Result.failure(Throwable()) else Result.success(batchItems)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            nextSearchPage = page
+            return if (batchItems.isEmpty() && fetchFirstPage) Result.failure(e) else Result.success(batchItems)
         }
+    }
+
+    private fun appendSearchItems(
+        relatedItems: List<org.schabi.newpipe.extractor.InfoItem>,
+        items: ArrayList<ResultItem>
+    ) {
+        for (element in relatedItems) {
+            if (element is StreamInfoItem && element.duration > 0 && seenSearchUrls.add(element.url)) {
+                createVideoFromStreamInfoItem(element, element.url)?.let(items::add)
+            }
+        }
+    }
+
+    suspend fun search(query: String, onPage: suspend (List<ResultItem>) -> Unit = {}) =
+        search(query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), onPage)
+
+    suspend fun searchMusic(query: String, onPage: suspend (List<ResultItem>) -> Unit = {}) =
+        search(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), onPage)
+
+    private companion object {
+        const val RESULTS_PER_SEARCH_BATCH = 100
+        const val MAX_PAGES_PER_BATCH = 20
     }
 
     fun getStreamingUrlAndChapters(url: String) : Result<Pair<List<String>, List<ChapterItem>?>> {

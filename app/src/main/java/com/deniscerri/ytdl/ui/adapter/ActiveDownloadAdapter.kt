@@ -20,6 +20,7 @@ import com.deniscerri.ytdl.database.models.DownloadItem
 import com.deniscerri.ytdl.database.repository.DownloadRepository
 import com.deniscerri.ytdl.util.Extensions.loadBlurryThumbnail
 import com.deniscerri.ytdl.util.FileUtil
+import com.deniscerri.ytdl.util.DownloadProgressUi
 import com.deniscerri.ytdl.util.WorkerEventBus
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -110,6 +111,8 @@ class ActiveDownloadAdapter(onItemClickListener: OnItemClickListener, activity: 
         val latest = WorkerEventBus.latest.value[item.id]
         progressBar.progress = latest?.progress ?: 0
         output.text = latest?.output ?: ""
+        holder.itemView.findViewById<View>(R.id.download_progress_details)?.tag = "${item.id}##progress_details"
+        DownloadProgressUi.bind(holder.itemView, item, latest?.progress ?: 0, latest?.output.orEmpty())
 
         output.setOnClickListener {
             onItemClickListener.onOutputClick(item)

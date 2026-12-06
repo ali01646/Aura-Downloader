@@ -29,6 +29,7 @@ import com.deniscerri.ytdl.ui.adapter.ActiveDownloadAdapter
 import com.deniscerri.ytdl.util.Extensions.forceFastScrollMode
 import com.deniscerri.ytdl.util.NotificationUtil
 import com.deniscerri.ytdl.util.WorkerEventBus
+import com.deniscerri.ytdl.util.DownloadProgressUi
 import com.google.android.material.badge.ExperimentalBadgeUtils
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.Dispatchers
@@ -106,11 +107,16 @@ class ActiveDownloadsFragment : Fragment(), ActiveDownloadAdapter.OnItemClickLis
                 WorkerEventBus.events.collectLatest { event ->
                     val progressBar = requireView().findViewWithTag<LinearProgressIndicator>("${event.downloadItemID}##progress")
                     val outputText = requireView().findViewWithTag<TextView>("${event.downloadItemID}##output")
+                    val progressDetails = requireView().findViewWithTag<View>("${event.downloadItemID}##progress_details")
+                    val downloadItem = activeDownloads.currentList.firstOrNull { it?.id == event.downloadItemID }
 
                     requireActivity().runOnUiThread {
                         try {
                             progressBar?.setProgressCompat(event.progress, true)
                             outputText?.text = event.output
+                            if (downloadItem != null && progressDetails != null) {
+                                DownloadProgressUi.bind(progressDetails, downloadItem, event.progress, event.output)
+                            }
                         }catch (ignored: Exception) {}
                     }
                 }

@@ -15,6 +15,19 @@
         <item name="snackbarStyle">@style/snackBarStyle</item>
         <item name="preferenceTheme">@style/PreferenceTheme</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
+        <item name="android:scrollbarThumbVertical">@drawable/aura_scrollbar_thumb</item>
+        <item name="android:scrollbarTrackVertical">@drawable/aura_scrollbar_track</item>
+        <item name="android:scrollbarSize">10dp</item>
+    </style>
+
+    <style name="Theme.Launch" parent="BaseTheme">
+        <item name="windowSplashScreenBackground">?attr/colorSurface</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/avd_aura_splash</item>
+        <item name="windowSplashScreenIconBackgroundColor">?attr/colorPrimaryContainer</item>
+        <item name="windowSplashScreenAnimationDuration">1200</item>
+        <item name="splashScreenIconSize">288dp</item>
+        <item name="android:windowBackground">@drawable/aura_splash_window_background</item>
+        <item name="postSplashScreenTheme">@style/BaseTheme</item>
     </style>
 
     <style name="Theme.Red" parent="BaseTheme">

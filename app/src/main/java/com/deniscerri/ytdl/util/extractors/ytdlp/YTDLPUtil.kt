@@ -135,7 +135,18 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
     }
 
     @SuppressLint("RestrictedApi")
-    suspend fun getFromYTDL(query: String, singleItem: Boolean = false, resultsGenerated: suspend (pagedResults: List<ResultItem>) -> Unit): List<ResultItem> {
+    suspend fun getFromYTDL(
+        query: String,
+        singleItem: Boolean = false,
+        resultsGenerated: suspend (pagedResults: List<ResultItem>) -> Unit
+    ): List<ResultItem> = getFromYTDL(query, singleItem, null, resultsGenerated)
+
+    suspend fun getFromYTDL(
+        query: String,
+        singleItem: Boolean = false,
+        searchStart: Int?,
+        resultsGenerated: suspend (pagedResults: List<ResultItem>) -> Unit
+    ): List<ResultItem> {
         val searchEngine = sharedPreferences.getString("search_engine", "ytsearch")
 
         val request : YTDLRequest
@@ -152,14 +163,19 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
             request.addWriteInfoJson(query)
         }else{
             request = YTDLRequest(emptyList())
+            val searchLimit = if (searchStart == null) 100 else 1000
             when (searchEngine){
                 "ytsearchmusic" -> {
                     request.addOption("--default-search", "https://music.youtube.com/search?q=")
-                    request.addOption("ytsearch25:\"${query}\"")
+                    request.addOption("ytsearch${searchLimit}:\"${query}\"")
                 }
                 else -> {
-                    request.addOption("${searchEngine}25:\"${query}\"")
+                    request.addOption("${searchEngine}${searchLimit}:\"${query}\"")
                 }
+            }
+            if (searchStart != null) {
+                request.addOption("--playlist-start", searchStart)
+                request.addOption("--playlist-end", searchStart + 99)
             }
         }
         if (searchEngine == "ytsearch" || query.isYoutubeURL()) {
